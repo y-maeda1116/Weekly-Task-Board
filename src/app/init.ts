@@ -155,7 +155,7 @@ export function initializeApp(): AppServices {
   if (importFileInput) importFileInput.addEventListener('change', (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (file) {
-      ExportImport.importData(
+      void ExportImport.importData(
         file,
         (t: Task[]) => { appContext.tasks = t; },
         (s) => { appContext.settings = s; },
@@ -297,7 +297,7 @@ export function initializeApp(): AppServices {
   } catch (e) { console.error('[Init] KeyboardShortcuts failed:', e); }
 
   // Version info
-  const APP_VERSION = '1.9.25';
+  const APP_VERSION = '1.9.26';
   const BUILD_DATE = '2026-05-28';
   window.APP_VERSION = APP_VERSION;
   window.BUILD_DATE = BUILD_DATE;
