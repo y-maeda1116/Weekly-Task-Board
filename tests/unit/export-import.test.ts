@@ -3,6 +3,7 @@ import {
   buildExportData,
   parseImportData,
   applyImportData,
+  getRollbackFailedKeys,
   importData,
   EXPORT_FORMAT_VERSION,
 } from '../../src/features/ExportImport';
@@ -191,6 +192,9 @@ describe('parseImportData rejects invalid input', () => {
     ['migrationHistory is malformed', { ...valid(), migrationHistory: { version: 1 } }],
     ['theme is unknown', { ...valid(), theme: 'neon' }],
     ['future export version', { ...valid(), exportInfo: { version: '99.0' } }],
+    ['malformed export version 2abc', { ...valid(), exportInfo: { version: '2abc' } }],
+    ['malformed export version 2.broken', { ...valid(), exportInfo: { version: '2.broken' } }],
+    ['empty export version', { ...valid(), exportInfo: { version: '' } }],
     ['no known keys', { foo: 'bar' }],
     ['empty object', {}],
     ['array root', []],
@@ -245,6 +249,49 @@ describe('applyImportData', () => {
       spy.mockRestore();
     }
     expect(snapshot()).toEqual(before);
+  });
+});
+
+describe('applyImportData rollback resilience', () => {
+  it('continues restoring remaining keys when one rollback write fails, and rethrows the original error', () => {
+    seedAll();
+    const before = snapshot();
+    const result = parseImportData(
+      JSON.stringify({ tasks: [makeTask({ id: 'new-1' })], settings, journals: [], morningPages: [], theme: 'light' }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const original = Storage.prototype.setItem;
+    let writes = 0;
+    let failedRollbackOnce = false;
+    const original_error = new Error('QuotaExceededError');
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      writes++;
+      if (writes === 4) throw original_error;
+      // ロールバック中の最初の書き込みだけ失敗させる
+      if (writes > 4 && !failedRollbackOnce) {
+        failedRollbackOnce = true;
+        throw new Error('rollback failed');
+      }
+      return original.call(this, k, v);
+    });
+    let thrown: unknown;
+    try {
+      applyImportData(result.data);
+    } catch (e) {
+      thrown = e;
+    } finally {
+      spy.mockRestore();
+    }
+    expect(thrown).toBe(original_error);
+    const failed = getRollbackFailedKeys(thrown);
+    expect(failed).toHaveLength(1);
+    // 失敗した 1 キー以外はすべて元に戻っている
+    const after = snapshot();
+    for (const [key, value] of Object.entries(before)) {
+      if (!failed.includes(key)) expect(after[key]).toEqual(value);
+    }
   });
 });
 
@@ -321,5 +368,68 @@ describe('importData (file flow)', () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(JSON.parse(localStorage.getItem(K.tasks)!)[0].id).toBe('incoming');
     expect(JSON.parse(localStorage.getItem(K.settings)!).ideal_daily_minutes).toBe(240);
+  });
+
+  it('aborts without touching data when the backup download fails', async () => {
+    seedAll();
+    const before = snapshot();
+    URL.createObjectURL = vi.fn(() => {
+      throw new Error('createObjectURL failed');
+    });
+    const incoming = JSON.stringify(buildExportData([makeTask({ id: 'incoming' })], settings));
+    const { ok, onTasks } = await run(incoming);
+    expect(ok).toBe(false);
+    expect(snapshot()).toEqual(before);
+    expect(onTasks).not.toHaveBeenCalled();
+    const message = String(alertSpy.mock.calls[0][0]);
+    expect(message).toContain('バックアップのダウンロードに失敗');
+    expect(message).toContain('既存のデータは変更していません');
+  });
+
+  it('reports a rolled-back state when applying fails but rollback succeeds', async () => {
+    seedAll();
+    const before = snapshot();
+    const original = Storage.prototype.setItem;
+    let writes = 0;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      writes++;
+      if (writes === 2) throw new Error('QuotaExceededError');
+      return original.call(this, k, v);
+    });
+    const incoming = JSON.stringify(buildExportData([makeTask({ id: 'incoming' })], settings));
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run(incoming);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result.ok).toBe(false);
+    expect(snapshot()).toEqual(before);
+    const message = String(alertSpy.mock.calls[0][0]);
+    expect(message).toContain('書き込み前の状態に戻しました');
+    expect(message).not.toContain('既存のデータは変更していません');
+    expect(result.onTasks).not.toHaveBeenCalled();
+  });
+
+  it('warns that data may be inconsistent when the rollback itself fails', async () => {
+    seedAll();
+    const original = Storage.prototype.setItem;
+    let writes = 0;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      writes++;
+      if (writes >= 2) throw new Error('storage broken');
+      return original.call(this, k, v);
+    });
+    const incoming = JSON.stringify(buildExportData([makeTask({ id: 'incoming' })], settings));
+    let result: Awaited<ReturnType<typeof run>>;
+    try {
+      result = await run(incoming);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(result.ok).toBe(false);
+    const message = String(alertSpy.mock.calls[0][0]);
+    expect(message).toContain('元に戻せませんでした');
+    expect(message).toContain('バックアップファイルから復元');
   });
 });

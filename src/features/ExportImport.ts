@@ -330,8 +330,10 @@ export function parseImportData(text: string): ParseResult {
   if (raw.exportInfo !== undefined) {
     const version = isObj(raw.exportInfo) ? raw.exportInfo.version : undefined;
     if (typeof version === 'string') {
-      const major = parseInt(version, 10);
-      if (Number.isFinite(major) && major > SUPPORTED_MAJOR_VERSION) {
+      // '2abc' のような途中まで数字の文字列を受け付けないよう、全体が数字とドットだけの形式か確認する
+      if (!/^\d+(\.\d+)*$/.test(version)) {
+        errors.push(`exportInfo.version: 形式が正しくありません（${version}）`);
+      } else if (Number(version.split('.')[0]) > SUPPORTED_MAJOR_VERSION) {
         errors.push(`exportInfo.version: 未対応の新しい形式です（${version}）。アプリを更新してください`);
       }
     }
@@ -375,9 +377,18 @@ const MANAGED_STORAGE_KEYS = [
   THEME_KEY,
 ];
 
+/** ロールバック中に元へ戻せなかったキー（例外オブジェクトごとに記録する） */
+const rollbackFailures = new WeakMap<object, string[]>();
+
+/** applyImportData が投げた例外について、ロールバックで元に戻せなかったキーの一覧を返す */
+export function getRollbackFailedKeys(error: unknown): string[] {
+  return typeof error === 'object' && error !== null ? (rollbackFailures.get(error) ?? []) : [];
+}
+
 /**
  * 検証済みデータを localStorage に書き込む。途中で失敗（容量超過など）した場合は
- * 書き込み前の値へ戻してから例外を再送出する。
+ * 書き込み前の値へ戻してから元の例外を再送出する。ロールバックはキーごとに行い、
+ * 1 件の復元に失敗しても残りの復元を続ける（失敗したキーは getRollbackFailedKeys で取得できる）。
  */
 export function applyImportData(data: ParsedImport): void {
   const snapshot = new Map<string, string | null>(
@@ -396,9 +407,17 @@ export function applyImportData(data: ParsedImport): void {
     if (data.migrationHistory) setRaw(StorageKeys.MIGRATION_HISTORY, data.migrationHistory);
     if (data.theme) localStorage.setItem(THEME_KEY, data.theme);
   } catch (error) {
+    const failedKeys: string[] = [];
     for (const [key, value] of snapshot) {
-      if (value === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, value);
+      try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch {
+        failedKeys.push(key);
+      }
+    }
+    if (failedKeys.length > 0 && typeof error === 'object' && error !== null) {
+      rollbackFailures.set(error, failedKeys);
     }
     throw error;
   }
@@ -460,15 +479,34 @@ export async function importData(
   );
   if (!confirmed) return false;
 
+  // バックアップのダウンロードに失敗した場合は、データに触れずに中止する
   try {
     const currentSettings = loadSettings();
     downloadJson(
       buildExportData(loadTasksFromStorage(), currentSettings),
       `weekly-task-board-backup-before-import-${formatDate(new Date())}.json`,
     );
+  } catch (error) {
+    alert(
+      'バックアップのダウンロードに失敗したため、インポートを中止しました。既存のデータは変更していません: ' +
+        (error as Error).message,
+    );
+    return false;
+  }
+
+  try {
     applyImportData(data);
   } catch (error) {
-    alert('インポート中にエラーが発生しました。既存のデータは変更していません: ' + (error as Error).message);
+    // 書き込みの途中で失敗した可能性があるため、メモリ上のキャッシュも破棄して保存内容に合わせる
+    invalidateTasksCache();
+    invalidateArchivedCache();
+    invalidateTemplatesCache();
+    const failedKeys = getRollbackFailedKeys(error);
+    const state =
+      failedKeys.length === 0
+        ? '書き込み前の状態に戻しました。'
+        : `一部のデータ（${failedKeys.join(', ')}）を元に戻せませんでした。直前にダウンロードしたバックアップファイルから復元してください。`;
+    alert(`インポート中にエラーが発生しました。${state}\n詳細: ` + (error as Error).message);
     return false;
   }
 
