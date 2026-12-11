@@ -143,6 +143,10 @@ function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v.length > 0;
 }
 
+function isNonNegativeNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
 function isStringOrNull(v: unknown): v is string | null {
   return v === null || typeof v === 'string';
 }
@@ -155,11 +159,12 @@ function normalizeTask(raw: unknown, path: string, errors: string[]): Task | nul
   const before = errors.length;
   if (!isNonEmptyString(raw.id)) errors.push(`${path}.id: 文字列が必要です`);
   if (!isNonEmptyString(raw.name)) errors.push(`${path}.name: 文字列が必要です`);
-  if (raw.estimated_time !== undefined && !(typeof raw.estimated_time === 'number' && Number.isFinite(raw.estimated_time))) {
-    errors.push(`${path}.estimated_time: 数値が必要です`);
+  // 負の時間を通すと、日別合計が減って過負荷の警告が消えるため、0 以上に限る
+  if (raw.estimated_time !== undefined && !isNonNegativeNumber(raw.estimated_time)) {
+    errors.push(`${path}.estimated_time: 0 以上の数値が必要です`);
   }
-  if (raw.actual_time !== undefined && !(typeof raw.actual_time === 'number' && Number.isFinite(raw.actual_time))) {
-    errors.push(`${path}.actual_time: 数値が必要です`);
+  if (raw.actual_time !== undefined && !isNonNegativeNumber(raw.actual_time)) {
+    errors.push(`${path}.actual_time: 0 以上の数値が必要です`);
   }
   if (raw.completed !== undefined && typeof raw.completed !== 'boolean') {
     errors.push(`${path}.completed: 真偽値が必要です`);
