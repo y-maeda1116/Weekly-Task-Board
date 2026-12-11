@@ -16,6 +16,29 @@ export interface RecurrencePatternInfo {
 }
 
 /**
+ * "YYYY-MM-DD" をローカル時刻の 0:00 として読む。
+ * new Date("YYYY-MM-DD") は UTC の 0:00 になり、UTC より西のタイムゾーンでは前日になるため使わない。
+ * 形式が違う場合は Date に任せる（不正なら Invalid Date）。
+ */
+function parseLocalDate(value: string): Date {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (m) {
+    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  const d = new Date(value);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/** 繰り返しの起点（元のタスクの日付）。無ければ null */
+function anchorDateOf(task: Task): Date | null {
+  const value = task.assigned_date || task.date;
+  if (!value) return null;
+  const d = parseLocalDate(value);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
  * RecurrenceEngine class
  * Handles all recurring task operations including generation and validation
  */
@@ -51,8 +74,7 @@ export class RecurrenceEngine {
 
     // Check end date
     if (recurringTask.recurrence_end_date) {
-      const endDate = new Date(recurringTask.recurrence_end_date);
-      endDate.setHours(0, 0, 0, 0);
+      const endDate = parseLocalDate(recurringTask.recurrence_end_date);
       const targetDateCopy = new Date(targetDate);
       targetDateCopy.setHours(0, 0, 0, 0);
 
@@ -99,10 +121,15 @@ export class RecurrenceEngine {
     const end = new Date(endDate);
     end.setHours(0, 0, 0, 0);
 
+    // 元のタスクの日より前の週を表示しても、その前の日には作らない
+    const originalDate = anchorDateOf(recurringTask);
+
     while (currentDate <= end) {
-      const newTask = this.generateTaskFromRecurrence(recurringTask, new Date(currentDate));
-      if (newTask) {
-        generatedTasks.push(newTask);
+      if (!originalDate || currentDate >= originalDate) {
+        const newTask = this.generateTaskFromRecurrence(recurringTask, new Date(currentDate));
+        if (newTask) {
+          generatedTasks.push(newTask);
+        }
       }
       currentDate.setDate(currentDate.getDate() + 1);
     }
@@ -121,12 +148,10 @@ export class RecurrenceEngine {
     const generatedTasks: Task[] = [];
 
     // Get original task's date
-    if (!recurringTask.assigned_date && !recurringTask.date) {
+    const originalDate = anchorDateOf(recurringTask);
+    if (!originalDate) {
       return generatedTasks;
     }
-
-    const originalDate = new Date(recurringTask.assigned_date || recurringTask.date);
-    originalDate.setHours(0, 0, 0, 0);
 
     const start = new Date(startDate);
     start.setHours(0, 0, 0, 0);
@@ -167,31 +192,31 @@ export class RecurrenceEngine {
    */
   generateMonthlyTasks(recurringTask: Task, startDate: Date, endDate: Date): Task[] {
     const generatedTasks: Task[] = [];
+
+    // 起点は元のタスクの日付（範囲の開始日ではない）。週の表示では範囲の開始日が月曜なので、
+    // 範囲の開始日を起点にすると、毎月のタスクが毎週月曜に作られてしまう
+    const originalDate = anchorDateOf(recurringTask);
+    if (!originalDate) {
+      return generatedTasks;
+    }
+    const anchorDay = originalDate.getDate();
+
     const currentDate = new Date(startDate);
     currentDate.setHours(0, 0, 0, 0);
 
     const end = new Date(endDate);
     end.setHours(0, 0, 0, 0);
 
-    const startDay = currentDate.getDate();
-
     while (currentDate <= end) {
-      const newTask = this.generateTaskFromRecurrence(recurringTask, new Date(currentDate));
-      if (newTask) {
-        generatedTasks.push(newTask);
-      }
-
-      // Advance month (reset date then advance month)
-      currentDate.setDate(1);
-      currentDate.setMonth(currentDate.getMonth() + 1);
-
-      // Adjust for end of month (e.g., Jan 31 -> Feb 28)
+      // その月の日数を超える起点日（31 日など）は月末に寄せる（例: 1/31 -> 2/28 -> 3/31）
       const lastDayOfMonth = new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
-      if (startDay > lastDayOfMonth) {
-        currentDate.setDate(lastDayOfMonth);
-      } else {
-        currentDate.setDate(startDay);
+      if (currentDate >= originalDate && currentDate.getDate() === Math.min(anchorDay, lastDayOfMonth)) {
+        const newTask = this.generateTaskFromRecurrence(recurringTask, new Date(currentDate));
+        if (newTask) {
+          generatedTasks.push(newTask);
+        }
       }
+      currentDate.setDate(currentDate.getDate() + 1);
     }
 
     return generatedTasks;
@@ -241,7 +266,7 @@ export class RecurrenceEngine {
     }
 
     if (recurringTask.recurrence_end_date) {
-      const endDate = new Date(recurringTask.recurrence_end_date);
+      const endDate = parseLocalDate(recurringTask.recurrence_end_date);
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 

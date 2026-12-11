@@ -95,3 +95,53 @@ describe("RecurrenceEngine", () => {
     });
   });
 });
+
+// 週の表示（RenderWeek）は、表示している週の月曜〜日曜で generateAllRecurringTasks を呼ぶ
+describe("generateAllRecurringTasks over a displayed week", () => {
+  const engine = new RecurrenceEngine();
+  const week = (y: number, m: number, d: number): [Date, Date] => [atMidnight(y, m, d), atMidnight(y, m, d + 6)];
+  const datesOf = (tasks: Task[]) => tasks.map((t) => t.assigned_date);
+
+  it("monthly: creates the task only on the anchor day, not on every Monday", () => {
+    const task = makeTask("m15", "毎月15日", { date: "2026-12-15", assigned_date: "2026-12-15" });
+    // 2026-12-07, 12-14, 12-21, 12-28 are Mondays
+    const all = [week(2026, 12, 7), week(2026, 12, 14), week(2026, 12, 21), week(2026, 12, 28), week(2027, 1, 11)]
+      .flatMap(([s, e]) => datesOf(engine.generateAllRecurringTasks([task], s, e)));
+    expect(all).toEqual(["2026-12-15", "2027-01-15"]);
+  });
+
+  it("monthly: clamps a day-31 anchor to the end of a short month", () => {
+    const task = makeTask("m31", "毎月31日", { date: "2027-01-31", assigned_date: "2027-01-31" });
+    const [s, e] = week(2027, 2, 22); // 2/22 - 2/28
+    expect(datesOf(engine.generateAllRecurringTasks([task], s, e))).toEqual(["2027-02-28"]);
+  });
+
+  it("monthly and daily: create nothing before the original task date", () => {
+    const monthly = makeTask("m", "毎月", { date: "2026-12-15", assigned_date: "2026-12-15" });
+    const daily = makeTask("d", "毎日", {
+      date: "2026-12-10",
+      assigned_date: "2026-12-10",
+      recurrence_pattern: "daily",
+    });
+    const [s, e] = week(2026, 11, 9); // 11/9 - 11/15 (before both)
+    expect(engine.generateAllRecurringTasks([monthly, daily], s, e)).toEqual([]);
+    const [s2, e2] = week(2026, 12, 7); // 12/7 - 12/13
+    expect(datesOf(engine.generateAllRecurringTasks([daily], s2, e2))).toEqual([
+      "2026-12-10",
+      "2026-12-11",
+      "2026-12-12",
+      "2026-12-13",
+    ]);
+  });
+
+  it("stops on the end date, inclusive", () => {
+    const task = makeTask("d2", "毎日", {
+      date: "2026-12-07",
+      assigned_date: "2026-12-07",
+      recurrence_pattern: "daily",
+      recurrence_end_date: "2026-12-09",
+    });
+    const [s, e] = week(2026, 12, 7);
+    expect(datesOf(engine.generateDailyTasks(task, s, e))).toEqual(["2026-12-07", "2026-12-08", "2026-12-09"]);
+  });
+});
