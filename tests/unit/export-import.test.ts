@@ -208,6 +208,25 @@ describe('parseImportData rejects invalid input', () => {
     if (!result.ok) expect(result.errors.length).toBeGreaterThan(0);
   });
 
+  it('rejects negative times (they would hide the overload warning)', () => {
+    const file = JSON.stringify({ tasks: [makeTask({ estimated_time: -5 })] });
+    const result = parseImportData(file);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.join('\n')).toContain('tasks[0].estimated_time');
+
+    const actual = JSON.stringify({ tasks: [makeTask({ actual_time: -1 })] });
+    expect(parseImportData(actual).ok).toBe(false);
+  });
+
+  it('does not accept Object.prototype keys as a category', () => {
+    for (const category of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const file = JSON.stringify({ tasks: [{ ...makeTask(), category }] });
+      const result = parseImportData(file);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.data.tasks?.[0]?.category).toBe('task');
+    }
+  });
+
   it('rejects broken JSON', () => {
     const result = parseImportData('{not json');
     expect(result.ok).toBe(false);
