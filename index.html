@@ -31,7 +31,7 @@
             <!-- グループ2: フィルター・表示設定 -->
             <div id="header-group-filters">
                 <div id="category-filter">
-                    <select id="filter-category">
+                    <select id="filter-category" aria-label="カテゴリで絞り込み">
                         <option value="">すべて表示</option>
                         <option value="task">タスク</option>
                         <option value="meeting">打ち合わせ</option>
@@ -65,7 +65,7 @@
                 <button id="today">今週</button>
                 <button id="next-week">次週</button>
                 <div id="date-picker-wrapper">
-                    <input type="date" id="date-picker" readonly>
+                    <input type="date" id="date-picker" aria-label="表示する週の日付" readonly>
                 </div>
             </div>
 
@@ -141,7 +141,7 @@
             <h2>📝 実行ログ</h2>
             <div id="journal-date-controls">
                 <button id="journal-prev-day">前日</button>
-                <input type="date" id="journal-date-picker" readonly>
+                <input type="date" id="journal-date-picker" aria-label="実行ログの日付" readonly>
                 <button id="journal-next-day">次日</button>
             </div>
             <button id="close-journal-timeline" class="close-btn">&times;</button>
@@ -155,7 +155,7 @@
             <h2>📊 週間統計</h2>
             <div id="dashboard-date-controls">
                 <button id="dashboard-prev-week">前週</button>
-                <input type="date" id="dashboard-date-picker" readonly>
+                <input type="date" id="dashboard-date-picker" aria-label="ダッシュボードの週の日付" readonly>
                 <button id="dashboard-next-week">次週</button>
             </div>
             <button id="close-dashboard" class="close-btn">&times;</button>
