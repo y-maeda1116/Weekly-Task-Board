@@ -45,7 +45,7 @@
     "fast-check": "^4.11.0",
     "jsdom": "^31.2.0",
     "tsrs": "0.20.1-ts7.1.0-beta",
-    "typescript": "^5.9.3",
+    "typescript": "^7.0.2",
     "typescript-next": "npm:typescript@7.1.0-beta",
     "vite": "^8.0.14",
     "vitest": "^5.0.0"
