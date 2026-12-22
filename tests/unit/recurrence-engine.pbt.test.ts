@@ -7,7 +7,7 @@
  * 2. 元のタスクの日より前には作らない（毎日・毎週・毎月とも）
  */
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { RecurrenceEngine } from '../../src/models/RecurrenceEngine';
 import type { Task } from '../../src/types';
 import { TaskPriority, TaskCategory } from '../../src/types';
