@@ -7,7 +7,7 @@
  *    過負荷の警告は消えない
  */
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { parseImportData } from '../../src/features/ExportImport';
 import { validateCategory } from '../../src/utils/validation';
 import { TaskCategory } from '../../src/types';
